@@ -26,13 +26,18 @@ from openwisp_controller.connection.commands import (
 
 from ... import settings as module_settings
 from ...config.admin import DeviceAdmin
+from ...config.widgets import DeviceGroupJsonSchemaWidget, JsonSchemaWidget
 from ...tests import _get_updated_templates_settings
 from ...tests.utils import TestAdminMixin
 from ..admin import BatchCommandAdmin, BatchCommandDeviceAdminMixin
 from ..connectors.ssh import Ssh
 from ..filters import GroupFilter, LocationFilter, TypeFilter
 from ..utils import format_localized_datetime
-from ..widgets import CredentialsSchemaWidget
+from ..widgets import (
+    BatchCommandSchemaWidget,
+    CommandSchemaWidget,
+    CredentialsSchemaWidget,
+)
 from .utils import BatchCommandMixin, CreateConnectionsMixin
 
 Template = load_model("config", "Template")
@@ -131,6 +136,30 @@ class TestConnectionAdmin(TestAdminMixin, CreateConnectionsMixin, TestCase):
         ]
         for expected in expected_list:
             self.assertIn(expected, html)
+
+    def test_jsonschema_widgets_advanced_editor_media(self):
+        advanced_editor_assets = [
+            "config/js/lib/advanced-mode.js",
+            "config/js/lib/tomorrow_night_bright.js",
+            "config/css/lib/advanced-mode.css",
+        ]
+
+        with self.subTest("widget with advanced mode"):
+            html = JsonSchemaWidget().media.render()
+            for asset in advanced_editor_assets:
+                self.assertIn(asset, html)
+
+        for widget_class in (
+            CommandSchemaWidget,
+            BatchCommandSchemaWidget,
+            CredentialsSchemaWidget,
+            DeviceGroupJsonSchemaWidget,
+        ):
+            with self.subTest(widget_class.__name__):
+                html = widget_class().media.render()
+                self.assertIn("config/js/widget.js", html)
+                for asset in advanced_editor_assets:
+                    self.assertNotIn(asset, html)
 
     def test_credentials_jsonschema_view(self):
         url = reverse(CredentialsSchemaWidget.schema_view_name)

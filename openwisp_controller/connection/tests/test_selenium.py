@@ -103,6 +103,86 @@ class TestDeviceAdmin(
         )
         self.assertEqual(Command.objects.count(), 1)
 
+    def test_advanced_editor_loaded_only_when_needed(self):
+        org = self._get_org()
+        credentials = self._create_credentials(organization=org)
+        device = self._create_config(organization=org).device
+        self._create_device_connection(device=device, credentials=credentials)
+        self.login()
+
+        with self.subTest("credentials form works without the advanced editor"):
+            self.open(
+                reverse("admin:connection_credentials_change", args=[credentials.pk])
+            )
+            self.hide_loading_overlay()
+            username = self.wait_for_visibility(
+                By.CSS_SELECTOR, '#id_params_jsoneditor input[name="root[username]"]'
+            )
+            self.assertEqual(
+                self.web_driver.execute_script("return typeof advancedJSONEditor;"),
+                "undefined",
+            )
+            self.wait_for_invisibility(By.ID, "id_params")
+            username.clear()
+            username.send_keys("changed", Keys.TAB)
+            self.find_element(by=By.NAME, value="_save").click()
+            self.wait_for_visibility(By.CSS_SELECTOR, ".messagelist .success")
+            credentials.refresh_from_db()
+            self.assertEqual(credentials.params["username"], "changed")
+
+        with self.subTest("device page uses it only for the configuration"):
+            self.open(
+                reverse(
+                    f"admin:{self.config_app_label}_device_change", args=[device.pk]
+                )
+            )
+            self.hide_loading_overlay()
+            self.wait_for_presence(By.CSS_SELECTOR, "#config-group .advanced_editor")
+            self.find_element(
+                by=By.CSS_SELECTOR, value="ul.object-tools a#send-command"
+            ).click()
+            self.find_element(
+                by=By.CSS_SELECTOR,
+                value='button.ow-command-btn[data-command="custom"]',
+            ).click()
+            self.wait_for_visibility(
+                By.CSS_SELECTOR,
+                '#id_command_set-0-input_jsoneditor input[name="root[command]"]',
+            )
+            self.wait_for_invisibility(By.ID, "id_command_set-0-input")
+            self.assertEqual(
+                self.web_driver.find_elements(
+                    By.CSS_SELECTOR, "#command_set-group .advanced_editor"
+                ),
+                [],
+                "the advanced editor was created for the command form",
+            )
+
+        with self.subTest("full screen editor does not change the command form"):
+            self.find_element(
+                by=By.CSS_SELECTOR,
+                value='#id_command_set-0-input_jsoneditor input[name="root[command]"]',
+            ).send_keys("uptime", Keys.TAB)
+            self.find_element(by=By.ID, value="ow-command-overlay-close").click()
+            self.web_driver.execute_script("location.hash = 'config-group';")
+            self.find_element(
+                by=By.CSS_SELECTOR, value="#config-group .controls .advanced-mode"
+            ).click()
+            self.wait_for_presence(By.CSS_SELECTOR, "html.editor-full")
+            # the JSON editor applies changes in the next animation frame
+            command_input = self.web_driver.execute_async_script(
+                "const done = arguments[0];"
+                "document.getElementById('id_config-0-context')"
+                ".dispatchEvent(new Event('change'));"
+                "requestAnimationFrame(() => requestAnimationFrame(() => done("
+                "document.getElementById('id_command_set-0-input').value)));"
+            )
+            self.assertEqual(
+                command_input,
+                "null",
+                "changing the variables filled the closed command form",
+            )
+
     def test_device_form_shows_command_input_as_text(self):
         org = self._get_org()
         device_conn = self._create_device_connection(
